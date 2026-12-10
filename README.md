@@ -1,6 +1,6 @@
 # Bell Linux 🔔
 
-Ubuntu with everything Ubuntu ripped out. No apt, no snaps, just the core bits (kernel, glibc, coreutils) and a declarative system config in `.bell` files. Packages come from [GURT](https://github.com/clrealy/GURT).
+No apt, no dpkg, no snaps, no systemd. Bell uses OpenRC, gets every package from GURT, and configures the whole system from declarative `.bell` files. Packages come from [GURT](https://github.com/clrealy/GURT).
 
 ## The `.bell` format
 
@@ -22,6 +22,12 @@ pkgs /
   linux-gurt
   firefox:gurt;pacman   # GURT's pacman-sourced build
   tstshell
+  openssh
+/
+
+services /
+  sshd
+  NetworkManager
 /
 ```
 
@@ -57,6 +63,7 @@ Every command takes `--root DIR` to work on a system mounted somewhere else (an 
 | `pkgs` | `gurt install <name>` (plus `--source <build>` when a build is given). Packages removed from the file get `gurt remove`d. |
 | `hostname` | writes `/etc/hostname`, and sets the running hostname on a live system |
 | `timezone` | links `/etc/localtime` to `/usr/share/zoneinfo/<zone>` and writes `/etc/timezone` |
+| `services` | `rc-update add <name> default` (and starts it on a live system). Services removed from the file get `rc-update del`ed, but only ones bell turned on itself. |
 | `user` | `useradd -m`, or `usermod` to fix the shell or groups. Groups that don't exist get `groupadd`ed. Users are never deleted. |
 
 Other top-level keys are parsed and kept, and `apply` warns that it skips them.

@@ -273,9 +273,9 @@ pub struct User {
 }
 
 /// Top-level keys that can appear more than once.
-const REPEATABLE: &[&str] = &["pkgs", "user"];
+const REPEATABLE: &[&str] = &["pkgs", "user", "services"];
 /// Top-level keys `load` understands. Others are kept in `doc` but flagged.
-pub const KNOWN_KEYS: &[&str] = &["hostname", "timezone", "pkgs", "user"];
+pub const KNOWN_KEYS: &[&str] = &["hostname", "timezone", "pkgs", "user", "services"];
 
 /// Typed view of a system config, built on top of [`Document`].
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -284,6 +284,8 @@ pub struct Config {
     pub timezone: Option<String>,
     pub pkgs: Vec<Pkg>,
     pub users: Vec<User>,
+    /// OpenRC services to enable in the default runlevel.
+    pub services: Vec<String>,
     pub doc: Document,
 }
 
@@ -394,6 +396,27 @@ pub fn load(src: &str) -> Result<Config, Error> {
         }
     }
 
+    for b in doc.blocks.iter().filter(|b| b.key == "services") {
+        for item in &b.items {
+            match item {
+                Item::Value { text, line } => {
+                    for name in text.split_whitespace() {
+                        if !valid_key(name) {
+                            return Err(Error::new(*line, format!("bad service name `{name}`")));
+                        }
+                        if cfg.services.iter().any(|s| s == name) {
+                            return Err(Error::new(*line, format!("service `{name}` listed twice")));
+                        }
+                        cfg.services.push(name.to_string());
+                    }
+                }
+                Item::Block(nb) => {
+                    return Err(Error::new(nb.line, "`services` can't contain nested blocks"))
+                }
+            }
+        }
+    }
+
     cfg.doc = doc;
     Ok(cfg)
 }
@@ -461,6 +484,11 @@ pkgs /
   htop
 /
 
+services /
+  sshd
+  NetworkManager
+/
+
 user /
   name /
     clearly124
@@ -479,6 +507,7 @@ user /
             Pkg { name: "firefox".into(), repo: "gurt".into(), build: Some("pacman".into()) }
         );
         assert_eq!(cfg.pkgs[2].repo, "gurt");
+        assert_eq!(cfg.services, ["sshd", "NetworkManager"]);
         assert_eq!(cfg.doc.get("timezone").unwrap().single().unwrap(), "America/New_York");
         let user = cfg.doc.get("user").unwrap();
         assert_eq!(user.blocks("name").next().unwrap().single().unwrap(), "clearly124");

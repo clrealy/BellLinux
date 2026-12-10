@@ -9,7 +9,9 @@
 //!    file after every step, so a failure halfway leaves an accurate record.
 //!
 //! Packages are fully declarative: anything bell installed that is no longer
-//! in `pkgs` gets removed. Users are only created or changed, never deleted.
+//! in `pkgs` gets removed. Services work the same way with OpenRC: bell only
+//! disables services it enabled itself. Users are only created or changed,
+//! never deleted.
 //!
 //! Every successful apply saves the config as a numbered generation in
 //! `/var/lib/bell/generations`, which is what `bell rollback` switches back to.
@@ -24,6 +26,7 @@ use std::process::Command;
 
 pub const STATE_DIR: &str = "var/lib/bell";
 pub const ZONEINFO: &str = "/usr/share/zoneinfo";
+pub const RUNLEVEL_DIR: &str = "/etc/runlevels/default";
 
 /// One change to the system.
 #[derive(Debug, Clone, PartialEq)]
@@ -36,6 +39,8 @@ pub enum Action {
     CreateUser(User),
     SetShell { user: String, from: String, to: String },
     AddGroups { user: String, groups: Vec<String> },
+    EnableService(String),
+    DisableService(String),
 }
 
 impl fmt::Display for Action {
@@ -59,6 +64,8 @@ impl fmt::Display for Action {
             }
             Action::SetShell { user, from, to } => write!(f, "~ shell    {user}: {from} -> {to}"),
             Action::AddGroups { user, groups } => write!(f, "+ groups   {user}: {}", groups.join(",")),
+            Action::EnableService(n) => write!(f, "+ service  {n}"),
+            Action::DisableService(n) => write!(f, "- service  {n}"),
         }
     }
 }
@@ -164,6 +171,10 @@ impl Target {
     fn current_file(&self) -> PathBuf {
         self.path(STATE_DIR).join("current")
     }
+
+    fn services_file(&self) -> PathBuf {
+        self.path(STATE_DIR).join("services")
+    }
 }
 
 /// Turn `tstshell` into `/usr/bin/tstshell`; absolute paths pass through.
@@ -206,6 +217,18 @@ fn current_timezone(t: &Target) -> Option<String> {
     let link = fs::read_link(t.path("/etc/localtime")).ok()?;
     let s = link.to_string_lossy().into_owned();
     s.find("zoneinfo/").map(|i| s[i + "zoneinfo/".len()..].to_string())
+}
+
+/// Services bell enabled itself (one per line in `/var/lib/bell/services`).
+pub fn managed_services(t: &Target) -> Result<Vec<String>> {
+    Ok(read_opt(&t.services_file())?
+        .map(|s| s.lines().filter(|l| !l.is_empty()).map(String::from).collect())
+        .unwrap_or_default())
+}
+
+/// OpenRC marks a service enabled with a symlink in `/etc/runlevels/default`.
+fn service_enabled(t: &Target, name: &str) -> bool {
+    t.path(RUNLEVEL_DIR).join(name).symlink_metadata().is_ok()
 }
 
 /// name → login shell, from `/etc/passwd`.
@@ -314,7 +337,21 @@ pub fn plan(cfg: &Config, t: &Target) -> Result<Plan> {
         plan.warnings.push(b);
     }
 
+    // services: enable what's missing, disable what bell enabled and you dropped
+    let managed = managed_services(t)?;
+    for s in &cfg.services {
+        if !service_enabled(t, s) {
+            plan.actions.push(Action::EnableService(s.clone()));
+        }
+    }
+    for s in &managed {
+        if !cfg.services.contains(s) && service_enabled(t, s) {
+            plan.actions.push(Action::DisableService(s.clone()));
+        }
+    }
+
     // removals go last, so a failed install never leaves you with less than before
+    // (services above are disabled before their package could get removed here)
     for p in &installed {
         if !cfg.pkgs.iter().any(|q| q.name == p.name) {
             plan.actions.push(Action::RemovePkg(p.clone()));
@@ -365,6 +402,11 @@ fn write_state(t: &Target, pkgs: &[Pkg]) -> Result<()> {
     write_atomic(&t.state_file(), s.as_bytes())
 }
 
+fn write_services(t: &Target, names: &[String]) -> Result<()> {
+    let s: String = names.iter().map(|n| format!("{n}\n")).collect();
+    write_atomic(&t.services_file(), s.as_bytes())
+}
+
 fn install_cmd(t: &Target, p: &Pkg) -> Vec<String> {
     let mut a = vec!["gurt", "install", p.name.as_str()];
     if let Some(b) = &p.build {
@@ -399,6 +441,7 @@ pub fn execute(
     log: &mut dyn FnMut(&Action),
 ) -> Result<Option<u32>> {
     let mut state = installed_pkgs(t)?;
+    let mut services = managed_services(t)?;
 
     for a in &plan.actions {
         match a {
@@ -448,9 +491,38 @@ pub fn execute(
             Action::AddGroups { user, groups } => {
                 run(r, t.cmd(&["usermod", "-aG", &groups.join(","), user]))?
             }
+            Action::EnableService(n) => {
+                run(r, t.cmd(&["rc-update", "add", n, "default"]))?;
+                if !services.contains(n) {
+                    services.push(n.clone());
+                    write_services(t, &services)?;
+                }
+                if t.is_live() {
+                    // best effort: start it now too, not just next boot
+                    let _ = r.run(&t.cmd(&["rc-service", n, "start"]));
+                }
+            }
+            Action::DisableService(n) => {
+                if t.is_live() {
+                    let _ = r.run(&t.cmd(&["rc-service", n, "stop"]));
+                }
+                run(r, t.cmd(&["rc-update", "del", n, "default"]))?;
+                services.retain(|s| s != n);
+                write_services(t, &services)?;
+            }
         }
         log(a);
     }
+
+    // services listed in the config that were already on count as bell's too,
+    // so dropping them from the file later turns them off
+    for n in &cfg.services {
+        if !services.contains(n) {
+            services.push(n.clone());
+        }
+    }
+    services.retain(|n| cfg.services.contains(n) || service_enabled(t, n));
+    write_services(t, &services)?;
 
     // remember which users bell manages, for the "removed from config" warning
     let names: String = cfg.users.iter().map(|u| format!("{}\n", u.name)).collect();
@@ -679,6 +751,66 @@ pkgs /
         let p = plan(&cfg, &t).unwrap();
         let e = execute(&p, &cfg, &t, &mut fake(), Record::NewGeneration(src), &mut |_| {}).unwrap_err();
         assert!(e.to_string().contains("tzdata"));
+    }
+
+    /// Fake runner that also does what rc-update would to the runlevel dir.
+    struct Rc {
+        root: PathBuf,
+        log: Vec<String>,
+    }
+
+    impl Runner for Rc {
+        fn run(&mut self, argv: &[String]) -> std::result::Result<(), String> {
+            self.log.push(argv.join(" "));
+            let a: Vec<&str> = argv.iter().map(String::as_str).skip(2).collect(); // drop chroot DIR
+            let dir = self.root.join(RUNLEVEL_DIR.trim_start_matches('/'));
+            match a.as_slice() {
+                ["rc-update", "add", n, "default"] => {
+                    fs::create_dir_all(&dir).unwrap();
+                    std::os::unix::fs::symlink(format!("/etc/init.d/{n}"), dir.join(n)).unwrap();
+                }
+                ["rc-update", "del", n, "default"] => fs::remove_file(dir.join(n)).unwrap(),
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn services_enable_and_disable() {
+        let t = tmp_root("services");
+        let mut r = Rc { root: t.root.clone(), log: vec![] };
+        let v1 = "services /\n  sshd\n  NetworkManager\n/\n";
+        let cfg = load(v1).unwrap();
+        let p = plan(&cfg, &t).unwrap();
+        assert_eq!(p.actions, vec![Action::EnableService("sshd".into()), Action::EnableService("NetworkManager".into())]);
+        execute(&p, &cfg, &t, &mut r, Record::NewGeneration(v1), &mut |_| {}).unwrap();
+        assert!(r.log[0].ends_with("rc-update add sshd default"));
+        assert!(plan(&cfg, &t).unwrap().is_empty());
+
+        // a service turned on by hand (not by bell) is left alone
+        std::os::unix::fs::symlink("/etc/init.d/cronie", t.path(RUNLEVEL_DIR).join("cronie")).unwrap();
+
+        let v2 = "services /\n  NetworkManager\n/\n";
+        let cfg = load(v2).unwrap();
+        let p = plan(&cfg, &t).unwrap();
+        assert_eq!(p.actions, vec![Action::DisableService("sshd".into())]);
+        execute(&p, &cfg, &t, &mut r, Record::NewGeneration(v2), &mut |_| {}).unwrap();
+        assert!(r.log.last().unwrap().ends_with("rc-update del sshd default"));
+        assert_eq!(managed_services(&t).unwrap(), ["NetworkManager"]);
+        assert!(service_enabled(&t, "cronie"));
+    }
+
+    #[test]
+    fn services_disabled_before_pkg_removed() {
+        let t = tmp_root("svcorder");
+        let mut r = Rc { root: t.root.clone(), log: vec![] };
+        let v1 = "pkgs /\n  openssh\n/\nservices /\n  sshd\n/\n";
+        let cfg = load(v1).unwrap();
+        let p = plan(&cfg, &t).unwrap();
+        execute(&p, &cfg, &t, &mut r, Record::NewGeneration(v1), &mut |_| {}).unwrap();
+        let p = plan(&load("").unwrap(), &t).unwrap();
+        assert_eq!(p.actions, vec![Action::DisableService("sshd".into()), Action::RemovePkg(installed_pkgs(&t).unwrap()[0].clone())]);
     }
 
     #[test]

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Learn .bell</title>
-<meta name="claude:search" content="An interactive tutorial for the .bell config format used by Bell Linux. Seven short lessons each have a live code editor, a parsed tree view and a challenge that checks your file and rings a bell when you pass. Covers blocks, one-liners, comments, packages, nesting and fixing errors, ending in a free sandbox. Like a hands-on language playground or interactive coding course.">
+<meta name="claude:search" content="An interactive tutorial for the .bell config format used by Bell Linux. Eight short lessons each have a live code editor, a parsed tree view and a challenge that checks your file and rings a bell when you pass. Covers blocks, one-liners, comments, packages, nesting, OpenRC services and fixing errors, ending in a free sandbox. Like a hands-on language playground or interactive coding course.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -95,7 +95,7 @@ th{color:var(--mute);font-weight:500}
     <div class="status todo" id="status">Start typing…</div>
     <div class="out">
       <div class="panel"><h3>Parsed tree</h3><div class="tree" id="tree"></div></div>
-      <div class="panel"><h3>Packages</h3><div id="pkgs"></div></div>
+      <div class="panel"><h3>Packages &amp; services</h3><div id="pkgs"></div></div>
     </div>
   </section>
 </main>
@@ -146,11 +146,12 @@ function parsePkg(s,line){
 }
 function load(src){
   const doc=parse(src),seen={};
-  for(const b of doc){if(b.key in seen&&!['pkgs','user'].includes(b.key))throw new BellError(b.line,`\`${b.key}\` already set on line ${seen[b.key]}`);seen[b.key]??=b.line}
-  const cfg={doc,hostname:null,pkgs:[],get:k=>doc.find(b=>b.key===k)};
+  for(const b of doc){if(b.key in seen&&!['pkgs','user','services'].includes(b.key))throw new BellError(b.line,`\`${b.key}\` already set on line ${seen[b.key]}`);seen[b.key]??=b.line}
+  const cfg={doc,hostname:null,pkgs:[],services:[],get:k=>doc.find(b=>b.key===k)};
   const h=cfg.get('hostname');
   if(h){const v=single(h);if(v.length>63||!/^[A-Za-z0-9-]+$/.test(v))throw new BellError(h.line,`hostname \`${v}\` must be letters, digits and -, max 63 chars`);cfg.hostname=v}
-  for(const b of doc.filter(b=>b.key==='pkgs'))for(const it of b.items){if(it.key)throw new BellError(it.line,'`pkgs` can\'t contain nested blocks');cfg.pkgs.push(parsePkg(it.v,it.line))}
+  for(const b of doc.filter(b=>b.key==='pkgs'))for(const it of b.items){if(it.key)throw new BellError(it.line,'`pkgs` can\'t contain nested blocks');const p=parsePkg(it.v,it.line);if(cfg.pkgs.some(q=>q.name===p.name))throw new BellError(it.line,`package \`${p.name}\` listed twice`);cfg.pkgs.push(p)}
+  for(const b of doc.filter(b=>b.key==='services'))for(const it of b.items){if(it.key)throw new BellError(it.line,'`services` can\'t contain nested blocks');for(const n of it.v.split(/\s+/)){if(!validKey(n))throw new BellError(it.line,`bad service name \`${n}\``);if(cfg.services.includes(n))throw new BellError(it.line,`service \`${n}\` listed twice`);cfg.services.push(n)}}
   return cfg;
 }
 
@@ -171,17 +172,28 @@ const L=[
 {t:'Nesting',html:`<p>Blocks can hold other blocks. This is how you describe things with several settings, like a user.</p><pre>user /\n  name / clearly124 /\n  shell / tstshell /\n/</pre><p>Each slash closes the newest open block, so count your slashes.</p>`,
  task:'Make a user block containing a name and a shell.',start:'user /\n  \n/\n',
  check:c=>{const u=c.get('user');if(!u)return'Add a `user /` block.';const n=sub(u,'name')[0],s=sub(u,'shell')[0];if(!n)return'Put a name block inside user.';if(!s)return'Put a shell block inside user.';return values(n).length&&values(s).length?null:'Give name and shell a value.'}},
-{t:'Fix the file',html:`<p>The parser tells you the line and what went wrong. Common ones:</p><ul><li>a block that's never closed</li><li>a stray <code>/</code></li><li>a value floating outside any block</li><li>the same key set twice (except <code>pkgs</code>)</li></ul><p>The line number in the gutter turns red where the problem starts.</p>`,
+{t:'Services',html:`<p>Bell uses OpenRC, not systemd. Turn services on with a <code>services /</code> block, one per line.</p><pre>services /\n  sshd\n  NetworkManager\n/</pre><p><code>bell apply</code> runs <code>rc-update add</code> for each one. Delete a line and bell turns that service back off, the same way <code>pkgs</code> uninstalls. Services you turned on by hand are left alone.</p>`,
+ task:'Install openssh and enable its sshd service, plus NetworkManager.',start:'pkgs /\n  openssh\n/\n\nservices /\n  \n/\n',
+ check:c=>!c.pkgs.some(p=>p.name==='openssh')?'Keep openssh in pkgs.':!c.services.includes('sshd')?'Add sshd to services.':!c.services.includes('NetworkManager')?'Add NetworkManager too.':null},
+{t:'Fix the file',html:`<p>The parser tells you the line and what went wrong. Common ones:</p><ul><li>a block that's never closed</li><li>a stray <code>/</code></li><li>a value floating outside any block</li><li>the same key set twice (except <code>pkgs</code>, <code>user</code> and <code>services</code>)</li></ul><p>The line number in the gutter turns red where the problem starts.</p>`,
  task:'This file has three bugs. Make it parse cleanly with the hostname and both packages still there.',start:'hostname /\n  pompompurin\n\ntimezone / America/New_York /\ntimezone / UTC /\n\npkgs /\n  firefox:gurt;pacman\n  htop\n/\n/\n',
  check:c=>!c.hostname?'Keep the hostname.':c.pkgs.length<2?'Keep both packages.':null},
 {t:'Sandbox',html:`<p>You know the whole format now. Write your real <code>/etc/system.bell</code> here and watch it parse.</p><p>When it's right, run it through the real thing with <code>bell check system.bell</code>.</p>`,
- task:'Write a full config: hostname, timezone, a user, and at least 3 packages.',start:'# /etc/system.bell\nhostname / pompompurin /\ntimezone / America/New_York /\n\nuser /\n  name / clearly124 /\n  shell / tstshell /\n/\n\npkgs /\n  linux-gurt:gurt\n  firefox:gurt;pacman\n  tstshell\n/\n',
- check:c=>!c.hostname?'Add a hostname.':!c.get('timezone')?'Add a timezone.':!c.get('user')?'Add a user.':c.pkgs.length<3?'Add at least 3 packages.':null}
+ task:'Write a full config: hostname, timezone, a user, at least 3 packages and a service.',start:'# /etc/system.bell\nhostname / pompompurin /\ntimezone / America/New_York /\n\nuser /\n  name / clearly124 /\n  shell / tstshell /\n/\n\npkgs /\n  linux-gurt:gurt\n  firefox:gurt;pacman\n  tstshell\n  networkmanager\n/\n\nservices /\n  NetworkManager\n/\n',
+ check:c=>!c.hostname?'Add a hostname.':!c.get('timezone')?'Add a timezone.':!c.get('user')?'Add a user.':c.pkgs.length<3?'Add at least 3 packages.':!c.services.length?'Enable at least one service.':null}
 ];
 
-const KEY='bell-tutorial-v1';
+const KEY='bell-tutorial-v2';
 let st={i:0,done:[],code:{}};
-try{Object.assign(st,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){}
+try{
+  const v2=localStorage.getItem(KEY);
+  if(v2)Object.assign(st,JSON.parse(v2));
+  else{
+    // v1 had no Services lesson: shift lessons 5+ up by one
+    const o=JSON.parse(localStorage.getItem('bell-tutorial-v1')||'null');
+    if(o){const sh=i=>i>=5?i+1:i;st.i=sh(o.i||0);st.done=(o.done||[]).map(sh);for(const k in o.code||{})st.code[sh(+k)]=o.code[k]}
+  }
+}catch(e){}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}};
 
 const $=id=>document.getElementById(id);
@@ -215,6 +227,7 @@ function update(fromTyping){
   }
   $('tree').innerHTML=cfg.doc.length?treeHtml(cfg.doc):'<span class="empty">No blocks yet.</span>';
   $('pkgs').innerHTML=cfg.pkgs.length?`<table><thead><tr><th>Name</th><th>Repo</th><th>Build</th></tr></thead><tbody>${cfg.pkgs.map(p=>`<tr><td>${esc(p.name)}</td><td>${esc(p.repo)}</td><td>${esc(p.build??'default')}</td></tr>`).join('')}</tbody></table>`:'<span class="empty">No packages.</span>';
+  if(cfg.services.length)$('pkgs').innerHTML+=`<p style="margin:10px 0 0"><b style="font-weight:500;color:var(--mute)">OpenRC:</b> ${cfg.services.map(n=>`<code>${esc(n)}</code>`).join(' ')}</p>`;
   const why=L[st.i].check(cfg,src);
   if(why){s.className='status todo';s.textContent=`Parses fine. ${why}`;return}
   s.className='status ok';s.textContent=st.i<L.length-1?'Ding! Challenge passed. On to the next one.':'Ding! You finished the tutorial.';
