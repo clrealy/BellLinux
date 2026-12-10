@@ -1,0 +1,16 @@
+[package]
+name = "bell"
+version = "0.1.0"
+edition = "2021"
+description = "Bell Linux system tool: .bell parser and applier"
+license = "GPL-3.0-or-later"
+
+[lib]
+name = "bell"
+path = "src/lib.rs"
+
+[[bin]]
+name = "bell"
+path = "src/main.rs"
+
+[dependencies]

@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Learn .bell</title>
+<meta name="claude:search" content="An interactive tutorial for the .bell config format used by Bell Linux. Seven short lessons each have a live code editor, a parsed tree view and a challenge that checks your file and rings a bell when you pass. Covers blocks, one-liners, comments, packages, nesting and fixing errors, ending in a free sandbox. Like a hands-on language playground or interactive coding course.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: playful, hands-on, like a friend teaching you a config format
+   IDEA: a bell tower — each lesson is a bell you ring by passing its challenge
+   PICTURE: the live editor + parse tree is the picture; a row of 7 bells tracks progress
+   COLOUR/TYPE: deep teal field, white work surface, bell-gold accent; Rubik + JetBrains Mono
+   LAYOUT: bell row header, then lesson text left / editor + output right, stacks on phones */
+:root{color-scheme:light dark;--bg:light-dark(#f4f7f6,#0b1716);--card:light-dark(#fff,#12211f);--ink:light-dark(#10201e,#e6efed);--mute:light-dark(#5b6d6a,#93a8a4);--teal:light-dark(#0f4c4a,#0c3b39);--gold:#e8b030;--line:light-dark(#d9e3e1,#24403c);--bad:light-dark(#c2362b,#ff7a6e);--ok:light-dark(#1d7a4f,#5fd69a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Rubik,system-ui,sans-serif;overflow-x:clip}
+code,textarea,pre{font-family:"JetBrains Mono",ui-monospace,monospace}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{background:var(--teal);color:#fff;padding:clamp(22px,3vw,40px) max(5vw,16px) 22px}
+header h1{font-size:clamp(32px,5vw,48px);line-height:1.05;margin:0 0 6px;text-wrap:balance}
+header p{margin:0 0 18px;color:#cfe3e0;max-width:62ch}
+.bells{display:flex;gap:8px;flex-wrap:wrap}
+.bells button{all:unset;cursor:pointer;width:48px;height:56px;display:grid;place-items:center;border-radius:12px;position:relative}
+.bells button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.bells button[aria-current=true]{background:#ffffff1f}
+.bells svg{width:34px;height:40px}
+.bells .n{position:absolute;bottom:2px;font-size:11px;color:#cfe3e0}
+.ring{animation:ring .9s ease}
+@keyframes ring{0%,100%{transform:rotate(0)}15%{transform:rotate(18deg)}35%{transform:rotate(-15deg)}55%{transform:rotate(10deg)}75%{transform:rotate(-6deg)}}
+</style>
+<header>
+  <h1>Learn <code>.bell</code> by ringing bells</h1>
+  <p>Bell Linux configures your whole system from one declarative file. Pass each lesson's challenge to ring its bell.</p>
+  <nav class="bells" id="bells" aria-label="Lessons"></nav>
+</header>
+
+<style>
+main{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(16px,2.5vw,32px);padding:clamp(20px,3vw,40px) max(5vw,16px);max-width:1340px;margin:0 auto}
+.lesson h2{font-size:32px;line-height:1.1;margin:0 0 12px;text-wrap:balance}
+.lesson p,.lesson li{max-width:66ch}
+.lesson code{background:light-dark(#e6efed,#1b302d);padding:1px 6px;border-radius:5px;font-size:14px}
+.lesson pre{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;font-size:14px;overflow-x:auto}
+.task{border-left:4px solid var(--gold);background:var(--card);padding:12px 16px;border-radius:0 10px 10px 0;margin-top:18px}
+.task b{display:block;margin-bottom:2px}
+.nav{display:flex;gap:10px;margin-top:20px;flex-wrap:wrap}
+.btn{font:500 16px Rubik,sans-serif;min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+.btn.primary{background:var(--teal);color:#fff;border-color:var(--teal)}
+.btn:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.btn:disabled{opacity:.45;cursor:default}
+.work{display:grid;gap:14px;align-content:start}
+.ed{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.bar{display:flex;justify-content:space-between;align-items:center;padding:8px 14px;border-bottom:1px solid var(--line);font-size:14px;color:var(--mute);gap:8px;flex-wrap:wrap}
+.bar .acts{display:flex;gap:6px}
+.bar .btn{min-height:36px;font-size:14px;padding:0 12px}
+.code{display:grid;grid-template-columns:auto 1fr;font-size:15px;line-height:1.6}
+.gut{padding:12px 8px 12px 12px;text-align:right;color:var(--mute);user-select:none;white-space:pre;border-right:1px solid var(--line)}
+.gut .err{color:var(--bad);font-weight:600}
+textarea{border:0;resize:vertical;min-height:300px;padding:12px 14px;background:transparent;color:var(--ink);font-size:16px;line-height:1.5;outline:none;white-space:pre;overflow-x:auto;tab-size:2}
+.gut{font-size:16px;line-height:1.5}
+.out{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;font-size:14px}
+.panel h3{margin:0 0 8px;font-size:14px;color:var(--mute);font-weight:500}
+.tree{font-family:"JetBrains Mono",monospace;font-size:13.5px;line-height:1.6}
+.tree .k{color:var(--teal);font-weight:600}
+:root[data-theme=dark] .tree .k{color:#6fd3c8}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .tree .k{color:#6fd3c8}}
+.tree .v{color:var(--ink)}
+.tree ul{list-style:none;margin:0;padding-left:16px;border-left:1px dashed var(--line)}
+.tree>ul{padding-left:0;border:0}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th,td{text-align:left;padding:5px 6px;border-bottom:1px solid var(--line)}
+th{color:var(--mute);font-weight:500}
+.status{border-radius:14px;padding:12px 16px;font-weight:500;display:flex;gap:10px;align-items:center}
+.status.bad{background:light-dark(#fde9e7,#3a1714);color:var(--bad)}
+.status.ok{background:light-dark(#e3f5eb,#123222);color:var(--ok)}
+.status.todo{background:var(--card);border:1px solid var(--line);color:var(--mute)}
+.empty{color:var(--mute)}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.out{grid-template-columns:minmax(0,1fr)}textarea{min-height:240px}}
+</style>
+<main>
+  <article class="lesson" id="lesson" aria-live="polite"></article>
+  <section class="work" aria-label="Editor">
+    <div class="ed">
+      <div class="bar"><span id="fname">system.bell</span><span class="acts"><button class="btn" id="reset">Reset</button><button class="btn" id="copy">Copy</button></span></div>
+      <div class="code"><div class="gut" id="gut" aria-hidden="true">1</div><textarea id="src" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label=".bell source"></textarea></div>
+    </div>
+    <div class="status todo" id="status">Start typing…</div>
+    <div class="out">
+      <div class="panel"><h3>Parsed tree</h3><div class="tree" id="tree"></div></div>
+      <div class="panel"><h3>Packages</h3><div id="pkgs"></div></div>
+    </div>
+  </section>
+</main>
+
+<script>
+{
+/* ---------- .bell parser (port of the Rust bell-parser crate) ---------- */
+const validKey=k=>/^[A-Za-z0-9_.-]+$/.test(k);
+class BellError extends Error{constructor(line,msg){super(msg);this.line=line}}
+function stripComment(l){for(let i=0;i<l.length;i++)if(l[i]==='#'&&(i===0||/\s/.test(l[i-1])))return l.slice(0,i);return l}
+function classify(raw,n){
+  const s=stripComment(raw).trim();
+  if(!s)return null;
+  if(s==='/')return{t:'close'};
+  if(s.endsWith('/')){
+    const key=s.slice(0,-1).trimEnd();
+    const i=key.indexOf(' /');
+    if(i>=0){const k=key.slice(0,i).trim(),v=key.slice(i+2).trim();if(validKey(k)&&v)return{t:'inline',k,v}}
+    if(validKey(key))return{t:'open',k:key};
+    if(s.endsWith(' /')&&key&&!/\s/.test(key)&&!key.includes('/'))throw new BellError(n,`invalid key \`${key}\` (use letters, digits, _ - .)`);
+  }
+  return{t:'value',v:s==='\\/'?'/':s};
+}
+function parse(src){
+  const stack=[],doc=[];
+  const push=b=>(stack.length?stack[stack.length-1].items:doc).push(b);
+  src.split('\n').forEach((raw,i)=>{
+    const n=i+1,c=classify(raw,n);
+    if(!c)return;
+    if(c.t==='open')stack.push({key:c.k,line:n,items:[]});
+    else if(c.t==='inline')push({key:c.k,line:n,items:[{v:c.v,line:n}]});
+    else if(c.t==='close'){const b=stack.pop();if(!b)throw new BellError(n,'stray `/` with no open block');push(b)}
+    else{if(!stack.length)throw new BellError(n,`value \`${c.v}\` is outside any block (did you forget \`key /\`?)`);stack[stack.length-1].items.push({v:c.v,line:n})}
+  });
+  if(stack.length){const b=stack.pop();throw new BellError(b.line,`block \`${b.key}\` is never closed with \`/\``)}
+  return doc;
+}
+const values=b=>b.items.filter(i=>'v' in i).map(i=>i.v);
+const sub=(b,k)=>b.items.filter(i=>i.key===k);
+function single(b){const nb=b.items.find(i=>i.key);if(nb)throw new BellError(nb.line,`\`${nb.key}\` ended up inside \`${b.key}\` (did you forget a \`/\` to close \`${b.key}\`?)`);const v=values(b);if(!v.length)throw new BellError(b.line,`\`${b.key}\` needs a value`);if(v.length>1)throw new BellError(b.line,`\`${b.key}\` takes exactly one value`);return v[0]}
+function parsePkg(s,line){
+  let [left,build]=s.includes(';')?[s.slice(0,s.indexOf(';')),s.slice(s.indexOf(';')+1).trim()]:[s,null];
+  let [name,repo]=left.includes(':')?[left.slice(0,left.indexOf(':')).trim(),left.slice(left.indexOf(':')+1).trim()]:[left.trim(),'gurt'];
+  if(!validKey(name))throw new BellError(line,`bad package name in \`${s}\``);
+  if(!validKey(repo))throw new BellError(line,`bad repo in \`${s}\``);
+  if(build!==null&&!validKey(build))throw new BellError(line,`bad build source in \`${s}\``);
+  return{name,repo,build};
+}
+function load(src){
+  const doc=parse(src),seen={};
+  for(const b of doc){if(b.key in seen&&!['pkgs','user'].includes(b.key))throw new BellError(b.line,`\`${b.key}\` already set on line ${seen[b.key]}`);seen[b.key]??=b.line}
+  const cfg={doc,hostname:null,pkgs:[],get:k=>doc.find(b=>b.key===k)};
+  const h=cfg.get('hostname');
+  if(h){const v=single(h);if(v.length>63||!/^[A-Za-z0-9-]+$/.test(v))throw new BellError(h.line,`hostname \`${v}\` must be letters, digits and -, max 63 chars`);cfg.hostname=v}
+  for(const b of doc.filter(b=>b.key==='pkgs'))for(const it of b.items){if(it.key)throw new BellError(it.line,'`pkgs` can\'t contain nested blocks');cfg.pkgs.push(parsePkg(it.v,it.line))}
+  return cfg;
+}
+
+/* ---------- lessons ---------- */
+const L=[
+{t:'Your first block',html:`<p>Everything in <code>.bell</code> is a <b>block</b>. Open one with a key and a slash, put the value on its own line, then close it with a lone slash.</p><pre>hostname /\n  pompompurin\n/</pre><p>Indentation is just for looks. The parser trims every line.</p>`,
+ task:'Set your hostname to anything valid (letters, digits and dashes).',start:'hostname /\n  \n/\n',
+ check:c=>c.hostname?null:'Put a hostname between the slashes.'},
+{t:'One-liners',html:`<p>A block with one value can fit on one line: <code>key / value /</code>. Values can have slashes inside them, only a lone <code>/</code> closes a block.</p><pre>timezone / America/New_York /</pre>`,
+ task:'Keep your hostname and add a timezone as a one-liner.',start:'hostname /\n  pompompurin\n/\n\n',
+ check:c=>{const t=c.get('timezone');if(!t)return'Add a `timezone / … /` line.';if(t.items.length!==1)return'timezone needs exactly one value.';return c.hostname?null:'Keep the hostname block.'}},
+{t:'Comments',html:`<p><code>#</code> starts a comment when it begins a line or follows a space. A <code>#</code> stuck inside a word, like <code>c#sharp</code>, stays part of the value.</p><pre># who am i\nhostname / pompompurin /  # the laptop</pre>`,
+ task:'Add at least one comment and keep the file valid with a hostname.',start:'hostname / pompompurin /\n',
+ check:(c,src)=>src.split('\n').some(l=>/(^|\s)#/.test(l))?(c.hostname?null:'Keep the hostname.'):'Add a comment with #.'},
+{t:'Packages',html:`<p>Packages live in a <code>pkgs /</code> block, one per line, as <code>name:repo;build</code>.</p><ul><li><code>htop</code> means GURT's default build</li><li><code>htop:gurt</code> is the same thing, spelled out</li><li><code>firefox:gurt;pacman</code> picks GURT's pacman-sourced build</li></ul><p>There's no apt here. Bell gets its packages from GURT.</p>`,
+ task:'Install firefox using GURT\'s pacman build, plus htop.',start:'pkgs /\n  \n/\n',
+ check:c=>{const f=c.pkgs.find(p=>p.name==='firefox');if(!f)return'Add firefox.';if(f.repo!=='gurt'||f.build!=='pacman')return'firefox should be `firefox:gurt;pacman`.';return c.pkgs.some(p=>p.name==='htop')?null:'Add htop too.'}},
+{t:'Nesting',html:`<p>Blocks can hold other blocks. This is how you describe things with several settings, like a user.</p><pre>user /\n  name / clearly124 /\n  shell / tstshell /\n/</pre><p>Each slash closes the newest open block, so count your slashes.</p>`,
+ task:'Make a user block containing a name and a shell.',start:'user /\n  \n/\n',
+ check:c=>{const u=c.get('user');if(!u)return'Add a `user /` block.';const n=sub(u,'name')[0],s=sub(u,'shell')[0];if(!n)return'Put a name block inside user.';if(!s)return'Put a shell block inside user.';return values(n).length&&values(s).length?null:'Give name and shell a value.'}},
+{t:'Fix the file',html:`<p>The parser tells you the line and what went wrong. Common ones:</p><ul><li>a block that's never closed</li><li>a stray <code>/</code></li><li>a value floating outside any block</li><li>the same key set twice (except <code>pkgs</code>)</li></ul><p>The line number in the gutter turns red where the problem starts.</p>`,
+ task:'This file has three bugs. Make it parse cleanly with the hostname and both packages still there.',start:'hostname /\n  pompompurin\n\ntimezone / America/New_York /\ntimezone / UTC /\n\npkgs /\n  firefox:gurt;pacman\n  htop\n/\n/\n',
+ check:c=>!c.hostname?'Keep the hostname.':c.pkgs.length<2?'Keep both packages.':null},
+{t:'Sandbox',html:`<p>You know the whole format now. Write your real <code>/etc/system.bell</code> here and watch it parse.</p><p>When it's right, run it through the real thing with <code>bell check system.bell</code>.</p>`,
+ task:'Write a full config: hostname, timezone, a user, and at least 3 packages.',start:'# /etc/system.bell\nhostname / pompompurin /\ntimezone / America/New_York /\n\nuser /\n  name / clearly124 /\n  shell / tstshell /\n/\n\npkgs /\n  linux-gurt:gurt\n  firefox:gurt;pacman\n  tstshell\n/\n',
+ check:c=>!c.hostname?'Add a hostname.':!c.get('timezone')?'Add a timezone.':!c.get('user')?'Add a user.':c.pkgs.length<3?'Add at least 3 packages.':null}
+];
+
+const KEY='bell-tutorial-v1';
+let st={i:0,done:[],code:{}};
+try{Object.assign(st,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}};
+
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const bellSvg=(on)=>`<svg viewBox="0 0 34 40" aria-hidden="true"><path d="M17 4c-6 0-10 5-10 11v9l-3 5h26l-3-5v-9c0-6-4-11-10-11z" fill="${on?'#e8b030':'none'}" stroke="${on?'#e8b030':'#9fc4bf'}" stroke-width="2"/><path d="M14 32a3 3 0 0 0 6 0" fill="none" stroke="${on?'#e8b030':'#9fc4bf'}" stroke-width="2"/>${on?'<path d="M11 10c1-2 3-3 5-3" stroke="#fff6" stroke-width="2" fill="none"/>':''}</svg>`;
+
+function drawBells(ringIdx){
+  $('bells').innerHTML=L.map((l,i)=>`<button data-i="${i}" aria-label="Lesson ${i+1}: ${esc(l.t)}${st.done.includes(i)?' (done)':''}" aria-current="${i===st.i}"><span${i===ringIdx?' class="ring"':''} style="display:grid;transform-origin:50% 10%">${bellSvg(st.done.includes(i))}</span><span class="n">${i+1}</span></button>`).join('');
+}
+function drawLesson(){
+  const l=L[st.i];
+  $('lesson').innerHTML=`<h2>${st.i+1}. ${esc(l.t)}</h2>${l.html}<div class="task"><b>Challenge</b>${esc(l.task)}</div><div class="nav"><button class="btn" id="prev"${st.i?'':' disabled'}>Back</button><button class="btn primary" id="next"${st.i<L.length-1?'':' disabled'}>Next lesson</button></div>`;
+  $('prev').onclick=()=>go(st.i-1);$('next').onclick=()=>go(st.i+1);
+  $('src').value=st.code[st.i]??l.start;
+  update(false);
+}
+function go(i){if(i<0||i>=L.length)return;st.i=i;save();drawBells();drawLesson();window.scrollTo({top:0,behavior:'smooth'})}
+
+function treeHtml(items){return'<ul>'+items.map(it=>'v' in it?`<li class="v">"${esc(it.v)}"</li>`:`<li><span class="k">${esc(it.key)}</span>${treeHtml(it.items)}</li>`).join('')+'</ul>'}
+
+function update(fromTyping){
+  const src=$('src').value,n=src.split('\n').length;
+  st.code[st.i]=src;save();
+  let cfg=null,err=null;
+  try{cfg=load(src)}catch(e){err=e}
+  $('gut').innerHTML=Array.from({length:n},(_,i)=>err&&err.line===i+1?`<span class="err">${i+1}</span>`:i+1).join('\n');
+  const s=$('status');
+  if(err){
+    s.className='status bad';s.textContent=`Line ${err.line??'?'}: ${err.message}`;
+    $('tree').innerHTML='<span class="empty">Fix the error to see the tree.</span>';$('pkgs').innerHTML='';return;
+  }
+  $('tree').innerHTML=cfg.doc.length?treeHtml(cfg.doc):'<span class="empty">No blocks yet.</span>';
+  $('pkgs').innerHTML=cfg.pkgs.length?`<table><thead><tr><th>Name</th><th>Repo</th><th>Build</th></tr></thead><tbody>${cfg.pkgs.map(p=>`<tr><td>${esc(p.name)}</td><td>${esc(p.repo)}</td><td>${esc(p.build??'default')}</td></tr>`).join('')}</tbody></table>`:'<span class="empty">No packages.</span>';
+  const why=L[st.i].check(cfg,src);
+  if(why){s.className='status todo';s.textContent=`Parses fine. ${why}`;return}
+  s.className='status ok';s.textContent=st.i<L.length-1?'Ding! Challenge passed. On to the next one.':'Ding! You finished the tutorial.';
+  if(!st.done.includes(st.i)){st.done.push(st.i);save();drawBells(fromTyping?st.i:-1)}
+}
+
+$('src').addEventListener('input',()=>update(true));
+$('src').addEventListener('scroll',()=>{$('gut').scrollTop=$('src').scrollTop});
+$('src').addEventListener('keydown',e=>{if(e.key==='Tab'&&!e.shiftKey){e.preventDefault();const t=e.target,a=t.selectionStart;t.setRangeText('  ',a,t.selectionEnd,'end');update(true)}});
+$('reset').onclick=()=>{delete st.code[st.i];save();drawLesson()};
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('src').value);$('copy').textContent='Copied'}catch(e){$('copy').textContent='Copy failed'}setTimeout(()=>$('copy').textContent='Copy',1500)};
+$('bells').addEventListener('click',e=>{const b=e.target.closest('button');if(b)go(+b.dataset.i)});
+document.addEventListener('keydown',e=>{if(e.target.tagName==='TEXTAREA')return;if(e.key==='ArrowRight')go(st.i+1);if(e.key==='ArrowLeft')go(st.i-1)});
+
+drawBells();drawLesson();
+}
+</script>
+</body>
+</html>
