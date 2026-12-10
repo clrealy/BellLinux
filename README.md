@@ -1,6 +1,6 @@
 # Bell Linux 🔔
 
-No apt, no dpkg, no snaps, no systemd. Bell uses OpenRC, gets every package from GURT, and configures the whole system from declarative `.bell` files. Packages come from [GURT](https://github.com/clrealy/GURT).
+A native Linux distro built from scratch, not a fork of anything. Every package comes from [GURT](https://github.com/clrealy/GURT), init is OpenRC, and the whole system is configured from declarative `.bell` files.
 
 ## The `.bell` format
 
@@ -62,7 +62,7 @@ Every command takes `--root DIR` to work on a system mounted somewhere else (an 
 | --- | --- |
 | `pkgs` | `gurt install <name>` (plus `--source <build>` when a build is given). Packages removed from the file get `gurt remove`d. |
 | `hostname` | writes `/etc/hostname`, and sets the running hostname on a live system |
-| `timezone` | links `/etc/localtime` to `/usr/share/zoneinfo/<zone>` and writes `/etc/timezone` |
+| `timezone` | links `/etc/localtime` to `/usr/share/zoneinfo/<zone>` |
 | `services` | `rc-update add <name> default` (and starts it on a live system). Services removed from the file get `rc-update del`ed, but only ones bell turned on itself. |
 | `user` | `useradd -m`, or `usermod` to fix the shell or groups. Groups that don't exist get `groupadd`ed. Users are never deleted. |
 

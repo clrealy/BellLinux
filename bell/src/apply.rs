@@ -471,7 +471,6 @@ pub fn execute(
                     )));
                 }
                 symlink_atomic(&zone, &t.path("/etc/localtime"))?;
-                write_atomic(&t.path("/etc/timezone"), format!("{to}\n").as_bytes())?;
             }
             Action::CreateGroup(g) => run(r, t.cmd(&["groupadd", g]))?,
             Action::CreateUser(u) => {
